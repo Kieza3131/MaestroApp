@@ -1,12 +1,909 @@
-<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Maestro</title><style> *{box-sizing:border-box}body{margin:0;background:#10141d;color:#eee;font:16px system-ui}main{position:relative;height:100dvh;overflow:hidden}video,canvas{position:absolute;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}canvas{pointer-events:none}header,footer{position:absolute;left:0;right:0;padding:16px;background:#10141dcc;z-index:2}footer{bottom:0}button{background:#b9d9ce;color:#14241f;border:0;border-radius:12px;padding:12px 20px;font:inherit}small{color:#b9d9ce}#status{margin-left:12px} header,footer{background:#171717b8;padding:8px}body{background:#151515}button{background:#ddd;color:#222;padding:8px 12px;border-radius:8px}small{color:#ccc}#stage{position:absolute;inset:0;z-index:1;pointer-events:none}#stage.edit{pointer-events:auto;touch-action:none}.pin{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;border:1px solid #aaa;border-radius:50%;background:#2229;color:white;pointer-events:none;touch-action:none}.edit .pin{pointer-events:auto}.pin.active{border-color:white;box-shadow:0 0 12px #fff7}.pin.cue{outline:3px solid white}.pin svg{width:65%;height:65%}.pin.active svg{animation:pulse 1.4s infinite alternate}@keyframes pulse{to{transform:scale(.85);opacity:.65}}.pin label{position:absolute;top:100%;white-space:nowrap;font-size:10px;text-shadow:0 1px 4px black}.actions{position:absolute;top:-34px;display:flex;gap:4px}.actions button{padding:3px 9px}.toolbar{display:flex;overflow-x:auto;gap:8px;padding:6px 0;touch-action:pan-x}.toolbar button{flex:none;display:grid;justify-items:center;font-size:11px;min-width:62px}.toolbar svg{width:28px;height:28px}.toolbar .selected{outline:2px solid white;background:#777;color:white}#controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}#scale{width:90px}footer p{margin:4px 0} video,canvas{visibility:hidden}main.live video,main.live canvas{visibility:visible}header{display:flex;align-items:center;gap:10px;padding-top:max(8px,env(safe-area-inset-top));padding-left:max(8px,env(safe-area-inset-left))}#start{width:46px;height:46px;flex:none;display:grid;place-items:center;background:#292929;color:#ddd;border:1px solid #666;padding:0;transition:background .25s,box-shadow .25s}#start svg{width:30px;height:30px;transition:transform .3s;transform-origin:25% 80%}#start:active svg{transform:rotate(-30deg) scale(.9)}#start.playing{background:#ddd;color:#222;box-shadow:0 0 15px #fff5}#start.playing svg{animation:baton 1.2s ease-in-out infinite alternate}#start:disabled svg{animation:baton .45s ease-in-out infinite alternate}@keyframes baton{from{transform:rotate(-14deg)}to{transform:rotate(14deg)}}#status{margin:0;font-size:12px}#meter{font-size:11px;color:#aaa} @media(prefers-reduced-motion:reduce){#start svg{animation:none!important}}video,canvas{visibility:visible;opacity:0;transition:opacity .65s ease}main.live video,main.live canvas{opacity:1}canvas{opacity:0}main.live canvas{opacity:.38}.pin{transition:box-shadow .25s,border-color .25s,background .25s,opacity .25s;opacity:.55}.pin.active{opacity:1;box-shadow:0 0 calc(8px + 24px * var(--energy,0)) rgba(255,255,255,.65);background:#5559}.pin.active svg{animation:none;transform:scale(calc(1 + .12 * var(--energy,0)))}.pin.selected,.pin.cue{opacity:1;outline:2px solid white;outline-offset:5px;background:#777b}.pin.pending{border-style:dashed}.pin.selected{box-shadow:0 0 20px #fff8}.pin label{pointer-events:none}button{transition:background .2s,box-shadow .2s,transform .2s}button:active{transform:scale(.94);box-shadow:0 0 12px white}button.selected{background:#777;color:white;outline:2px solid white}#aim{position:absolute;inset:0;pointer-events:none;z-index:1;opacity:0;transition:opacity .2s}#aim.show{opacity:1}#aim line{stroke:#fff;stroke-width:1.5;stroke-dasharray:5 7;opacity:.65}.toolbar{transition:opacity .25s} @media(prefers-reduced-motion:reduce){*{transition:none!important}} </style></head><body><main><video playsinline muted></video><canvas></canvas><div id="stage"></div><svg id="aim" width="100%" height="100%"><line/></svg><header><button id="start" aria-label="Start orchestra" title="Start orchestra"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M7 25L26 5" stroke-width="2"/><path d="M5 27l5-5" stroke-width="5"/><path d="M19 5l3-2M27 12l3-2" stroke-width="1" opacity=".5"/></svg></button><div><b>MAESTRO / 0.4</b> <span id="status">Ready</span><div id="meter"></div></div></header><footer><div id="controls"><button id="edit">Arrange</button><button id="visibility">Hide icons</button><label>Scale <input id="scale" type="range" min="0.55" max="2.2" step=".05" value="1"></label></div><div class="toolbar" id="toolbar"></div><p><small id="hint">Right hand: beat · Left hand: expression · Point, then open palm or fist to cue.</small></p></footer></main><script type="module">
-import {PoseLandmarker,HandLandmarker,FilesetResolver} from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/vision_bundle.mjs';
-const video=document.querySelector('video'),canvas=document.querySelector('canvas'),g=canvas.getContext('2d'),status=document.querySelector('#status'),meter=document.querySelector('#meter');let pose,stream,ac,master,filter,run=false,raf,timer,bpm=90,volume=.25,spread=.5,sharp=.3,lastY=null,lastV=0,lastT=0,lastBeat=0,step=0,next=0,seen=0;const chords=[[48,55,60,63],[44,51,56,60],[51,58,63,67],[46,53,58,62]],mel=[0,2,3,2,1,2,3,1,0,1,2,3,2,1,0,2];
-const defs={Strings:['M9 3l6 0 0 5 4 5-4 8H9l-4-8 4-5z M12 3v18','triangle'],Brass:['M3 10h10l7-5v14l-7-5H3z M6 10V7m4 3V7','sawtooth'],Woodwind:['M5 20L19 4 M8 17l-2-2m5-1-2-2m5-1-2-2','sine'],Piano:['M3 5h18v14H3z M7 5v14m5-14v14m5-14v14 M9 5v8m6-8v8','triangle'],Organ:['M3 20V9h4v11m2 0V4h4v16m2 0V7h4v13','sine'],Guitar:['M14 3l3 3-6 7 2 3-4 5-5-2-2-5 5-4 3 1z','sawtooth'],Percussion:['M3 8q9-6 18 0v10q-9 6-18 0z M3 8q9 6 18 0 M7 11v8m10-8v8','sine']};const icon=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${defs[k][0]}"/></svg>`;const pending=new Map(),energy=new Map();let pins=[{id:1,k:'Strings',x:.25,y:.43,on:true},{id:2,k:'Piano',x:.5,y:.35,on:true},{id:3,k:'Strings',x:.75,y:.43,on:true}],scale=1,editing=false,visible=true,placing=null,selected=null,handModel,cued=null,cueAt=0,gestureAt=0,gesture='';try{let a=JSON.parse(localStorage.maestroLayout||'null');if(a){pins=a.pins;scale=a.scale}}catch{}const stage=document.querySelector('#stage'),toolbar=document.querySelector('#toolbar'),hint=document.querySelector('#hint');function save(){try{localStorage.maestroLayout=JSON.stringify({pins,scale})}catch{}}function roles(){let a=pins.filter(p=>p.k==='Strings').sort((a,b)=>a.x-b.x);a.forEach((p,i)=>{p.role=a.length===1?0:Math.round(i*3/(a.length-1));p.name=['Violin I','Violin II','Viola','Cello'][p.role]})}function render(){roles();stage.classList.toggle('edit',editing);stage.style.visibility=visible?'visible':'hidden';stage.innerHTML='';for(let p of pins){let el=document.createElement('div');el.className='pin'+(p.on?' active':'')+(cued===p.id?' cue':'')+(selected===p.id?' selected':'')+(pending.has(p.id)?' pending':'');el.dataset.id=p.id;el.style.cssText=`left:${p.x*100}%;top:${p.y*100}%;width:${48*scale}px;height:${48*scale}px`;el.innerHTML=icon(p.k)+`<label>${p.name||p.k}</label>`;if(editing&&selected===p.id){let a=document.createElement('div');a.className='actions';for(let [txt,fn] of [['×',()=>{pins=pins.filter(q=>q!==p);selected=null}],['✓',()=>selected=null]]){let b=document.createElement('button');b.textContent=txt;b.onpointerdown=e=>e.stopPropagation();b.onclick=e=>{e.stopPropagation();fn();save();render()};a.append(b)}el.append(a)}let origin,drag=false;el.onpointerdown=e=>{if(!editing)return;e.stopPropagation();origin=[e.clientX,e.clientY];drag=false;selected=p.id;el.classList.add('selected');el.setPointerCapture(e.pointerId)};el.onpointermove=e=>{if(!origin)return;if(Math.hypot(e.clientX-origin[0],e.clientY-origin[1])>8)drag=true;if(drag){let r=stage.getBoundingClientRect();p.x=Math.max(.03,Math.min(.97,(e.clientX-r.left)/r.width));p.y=Math.max(.08,Math.min(.75,(e.clientY-r.top)/r.height));el.style.left=p.x*100+'%';el.style.top=p.y*100+'%'}};el.onpointerup=e=>{if(!origin)return;origin=null;selected=p.id;save();render()};stage.append(el)}}function setEdit(v){editing=v;placing=null;selected=null;document.querySelector('#edit').textContent=v?'Done':'Arrange';toolbar.style.display=v?'flex':'none';document.querySelector('#edit').classList.toggle('selected',v);if(v){cued=null;document.querySelector('#aim').classList.remove('show')}render()}for(let k of Object.keys(defs)){let b=document.createElement('button');b.innerHTML=icon(k)+k;b.onclick=()=>{placing=k;selected=null;for(let x of toolbar.children)x.classList.toggle('selected',x===b);hint.textContent='Tap the camera view to place '+k};toolbar.append(b)}stage.onpointerdown=e=>{if(!editing||!placing)return;let r=stage.getBoundingClientRect();pins.push({id:Date.now(),k:placing,x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,on:false});placing=null;for(let b of toolbar.children)b.classList.remove('selected');save();render();hint.textContent='Tap to confirm or remove; drag to move.'};document.querySelector('#edit').onclick=()=>{visible=true;setEdit(!editing)};document.querySelector('#visibility').onclick=e=>{visible=!visible;e.target.textContent=visible?'Hide icons':'Show icons';render()};document.querySelector('#scale').value=scale;document.querySelector('#scale').oninput=e=>{scale=+e.target.value;save();render()};setEdit(false);
-let aimSmooth=null,candidate=null,candidateAt=0,latched=false,lastHand=0,lastHandFrame=0;const aim=document.querySelector('#aim'),line=aim.querySelector('line');
-function handCue(now,body){if(!handModel||editing)return;if(now-lastHandFrame<65)return;lastHandFrame=now;let h=handModel.detectForVideo(video,now),r=stage.getBoundingClientRect(),vw=video.videoWidth,vh=video.videoHeight,f=Math.min(r.width/vw,r.height/vh),xy=a=>[(r.width-vw*f)/2+(1-a.x)*vw*f,(r.height-vh*f)/2+a.y*vh*f];let idx=-1,bestW=Infinity;for(let i=0;i<h.landmarks.length;i++){let w=h.landmarks[i][0],d=Math.hypot(w.x-body[15].x,w.y-body[15].y);if(d<bestW){bestW=d;idx=i}}if(idx<0||bestW>.22){if(now-lastHand>400){aim.classList.remove('show');candidate=null;aimSmooth=null;gesture='';latched=false}if(cued&&now-cueAt>3500){cued=null;render()}return}lastHand=now;let a=h.landmarks[idx],dist=(u,v)=>Math.hypot(a[u].x-a[v].x,a[u].y-a[v].y),ext=[8,12,16,20].map(j=>dist(j,0)>dist(j-2,0)*1.10),point=ext[0]&&!ext.slice(1).some(Boolean),open=ext.every(Boolean),fist=!ext.some(Boolean),kind=point?'point':open?'open':fist?'fist':'neutral';if(kind!==gesture){gesture=kind;gestureAt=now;latched=false}if(point){let o=xy(a[5]),tip=xy(a[8]),dx=tip[0]-o[0],dy=tip[1]-o[1],len=Math.hypot(dx,dy);if(len<5)return;dx/=len;dy/=len;if(!aimSmooth)aimSmooth=[dx,dy];else{aimSmooth[0]=.7*aimSmooth[0]+.3*dx;aimSmooth[1]=.7*aimSmooth[1]+.3*dy}let norm=Math.hypot(...aimSmooth)||1;dx=aimSmooth[0]/norm;dy=aimSmooth[1]/norm;let reach=Math.hypot(r.width,r.height);line.setAttribute('x1',tip[0]);line.setAttribute('y1',tip[1]);line.setAttribute('x2',tip[0]+dx*reach);line.setAttribute('y2',tip[1]+dy*reach);aim.classList.toggle('show',visible);let hits=pins.map(p=>{let x=p.x*r.width-tip[0],y=p.y*r.height-tip[1],along=x*dx+y*dy,perp=Math.abs(x*dy-y*dx);return {p,along,perp,score:perp/(Math.max(0,along)+60)+along*.00015}}).filter(q=>q.along>0&&q.perp<24*scale+q.along*.09*scale).sort((a,b)=>a.score-b.score);let id=hits[0]?.p.id??null;if(id!==candidate){candidate=id;candidateAt=now}if(id!==null&&now-candidateAt>220){if(cued!==id){cued=id;render()}cueAt=now;hint.textContent='Target locked · open palm to enter / fist to exit'}}else{aim.classList.remove('show');aimSmooth=null;candidate=null;if(cued!==null&&now-cueAt<3500&&!latched&&now-gestureAt>230&&(open||fist)){let p=pins.find(p=>p.id===cued);if(p){pending.set(p.id,open);hint.textContent=p.name+' '+(open?'entrance':'exit')+' queued'}latched=true;cued=null;render()}}if(cued!==null&&now-cueAt>3500){cued=null;render()} }
-function animatePins(now){for(let el of stage.children){let e=energy.get(+el.dataset.id);el.style.setProperty('--energy',e?Math.max(0,Math.min(1,1-(ac.currentTime-e.t)/e.d)):0)}}
-function voice(n,t,d,a,type='sine',det=0,pan=0){let o=ac.createOscillator(),e=ac.createGain();o.type=type;o.frequency.value=440*2**((n-69)/12);o.detune.value=det;e.gain.setValueAtTime(.0001,t);e.gain.exponentialRampToValueAtTime(Math.max(.0002,a),t+Math.min(.12,d*.25));e.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(e);if(ac.createStereoPanner){let p=ac.createStereoPanner();p.pan.value=pan;e.connect(p).connect(filter)}else e.connect(filter);o.start(t);o.stop(t+d+.02)}
-function music(){if(!run)return;let beat=60/bpm;while(next<ac.currentTime+.12){if(pending.size){for(let [id,on] of pending){let p=pins.find(p=>p.id===id);if(p)p.on=on}pending.clear();save();render()}let c=chords[Math.floor(step/16)%4],d=beat*(1.05-sharp*.65);for(let p of pins.filter(p=>p.on)){let pan=(p.x-.5)*1.6,kind=p.k,amp=.12/Math.sqrt(Math.max(1,pins.filter(q=>q.on).length)),v=(n,dur,gain=1,type=defs[kind][1])=>{energy.set(p.id,{t:next,d:dur});voice(n,next,dur,amp*gain,type,0,pan)};if(kind==='Strings'){let role=p.role||0;if(role===0)v(c[mel[step%16]]+12,d,.85);else if(role===1)v(c[(step+1)%4]+12,d,.6);else if(role===2&&step%2===0)v(c[2],beat*1.8,.7);else if(role===3&&step%2===0)v(c[0]-12,beat*1.8,.9)}else if(kind==='Piano'){v(c[step%4]+12,d*.7,.8);if(step%4===0)v(c[0]-12,beat*.8,.7)}else if(kind==='Organ'&&step%4===0){for(let n of c)v(n,beat*3.8,.3)}else if(kind==='Brass'&&step%2===0)v(c[step%4]+12,d,.65);else if(kind==='Woodwind')v(c[mel[(step+3)%16]]+24,d,.5);else if(kind==='Guitar')v(c[mel[step%16]]+12,d*.8,.55);else if(kind==='Percussion'&&step%2===0)v(36,.12,1)}step++;next+=beat;}master.gain.setTargetAtTime(performance.now()-seen<1200?volume*.65:0,ac.currentTime,.12);filter.frequency.setTargetAtTime(700+spread*2400,ac.currentTime,.15)}
-function frame(now){if(!run)return;try{if(video.readyState>=2){let r=pose.detectForVideo(video,now),p=r.landmarks[0];canvas.width=video.videoWidth;canvas.height=video.videoHeight;g.clearRect(0,0,canvas.width,canvas.height);if(p&&[11,12,15,16,23,24].every(i=>(p[i].visibility??1)>.45)){seen=now;let w=Math.max(.08,Math.abs(p[11].x-p[12].x)),y=p[16].y,dt=(now-lastT)/1000;let v=lastY===null||dt>.3?0:(y-lastY)/Math.max(.016,dt)/w; if(lastV>1.1&&v<.35&&now-lastBeat>280){let interval=now-lastBeat;if(lastBeat&&interval<1600)bpm=.65*bpm+.35*Math.max(45,Math.min(180,60000/interval));lastBeat=now}lastY=y;lastV=v;lastT=now;let clamp=x=>Math.max(0,Math.min(1,x));volume=.85*volume+.15*clamp((p[23].y-p[15].y)/w);spread=.9*spread+.1*clamp((Math.abs(p[15].x-p[16].x)/w-1)/2.5);sharp=.9*sharp+.1*clamp(Math.abs(v)/5);g.strokeStyle='#ddd';g.lineWidth=3;for(let [a,b] of [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24]]){g.beginPath();g.moveTo(p[a].x*canvas.width,p[a].y*canvas.height);g.lineTo(p[b].x*canvas.width,p[b].y*canvas.height);g.stroke()}handCue(now,p);animatePins(now);status.textContent=handModel?'Pose + hand tracking':'Pose only';meter.textContent=`${Math.round(bpm)} BPM · Expression ${Math.round(volume*100)}% · Ensemble ${Math.round(spread*100)}%`}else status.textContent='Step into view'}}catch(e){status.textContent=e.message}raf=requestAnimationFrame(frame)}
-const startButton=document.querySelector('#start'),main=document.querySelector('main');function batonState(active){main.classList.toggle('live',active);startButton.classList.toggle('playing',active);startButton.setAttribute('aria-label',active?'Stop orchestra':'Start orchestra');startButton.title=active?'Stop orchestra':'Start orchestra';}function clickSound(ctx,down=false){if(!ctx||ctx.state!=='running')return;let t=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain();o.type='sine';o.frequency.setValueAtTime(down?660:420,t);o.frequency.exponentialRampToValueAtTime(down?330:840,t+.10);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.10,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+.16);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.17)}async function stop(){run=false;batonState(false);aim.classList.remove('show');pending.clear();energy.clear();if(master&&ac?.state==='running')master.gain.setTargetAtTime(0,ac.currentTime,.08);await new Promise(r=>setTimeout(r,650));g.clearRect(0,0,canvas.width,canvas.height);meter.textContent='';cancelAnimationFrame(raf);clearInterval(timer);stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;if(ac&&ac.state!=='closed')await ac.close();status.textContent='Stopped';document.querySelector('#start').disabled=false}startButton.onclick=async()=>{if(run){startButton.disabled=true;clickSound(ac,true);await new Promise(r=>setTimeout(r,180));await stop();return;}startButton.disabled=true;try{ac=new AudioContext();await ac.resume();clickSound(ac);master=ac.createGain();master.gain.value=0;filter=ac.createBiquadFilter();filter.type='lowpass';filter.connect(master).connect(ac.destination);status.textContent='Loading tracking…';stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});video.srcObject=stream;await video.play();main.classList.add('live');if(!pose){let fs=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/wasm');pose=await PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task'},runningMode:'VIDEO',numPoses:1});try{handModel=await HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task'},runningMode:'VIDEO',numHands:2})}catch(e){hint.textContent='Hand tracking unavailable; wrist conducting still works.'}}run=true;batonState(true);startButton.disabled=false;lastY=null;lastBeat=0;step=0;pending.clear();energy.clear();next=ac.currentTime+.1;timer=setInterval(music,25);raf=requestAnimationFrame(frame)}catch(e){await stop();status.textContent='Error: '+e.message}};
-</script></body></html>
+
+<!doctype html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Maestro</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10141d;color:#eee;font:16px system-ui}
+main{position:relative;height:100dvh;overflow:hidden}
+video,canvas{position:absolute;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
+canvas{pointer-events:none}
+header,footer{position:absolute;left:0;right:0;padding:16px;background:#10141dcc;z-index:2}
+footer{bottom:0}
+button{background:#b9d9ce;color:#14241f;border:0;border-radius:12px;padding:12px 20px;font:inherit}
+small{color:#b9d9ce}
+#status{margin-left:12px}
+header,footer{background:#171717b8;padding:8px}
+body{background:#151515}
+button{background:#ddd;color:#222;padding:8px 12px;border-radius:8px}
+small{color:#ccc}
+#stage{position:absolute;inset:0;z-index:1;pointer-events:none}
+#stage.edit{pointer-events:auto;touch-action:none}
+.pin{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;border:1px solid #aaa;border-radius:50%;background:#2229;color:white;pointer-events:none;touch-action:none}
+.edit .pin{pointer-events:auto}
+.pin.active{border-color:white;box-shadow:0 0 12px #fff7}
+.pin.cue{outline:3px solid white}
+.pin svg{width:65%;height:65%}
+.pin.active svg{animation:pulse 1.4s infinite alternate}
+@keyframes pulse{to{transform:scale(.85);opacity:.65}}
+.pin label{position:absolute;top:100%;white-space:nowrap;font-size:10px;text-shadow:0 1px 4px black}
+.actions{position:absolute;top:-34px;display:flex;gap:4px}
+.actions button{padding:3px 9px}
+.toolbar{display:flex;overflow-x:auto;gap:8px;padding:6px 0;touch-action:pan-x}
+.toolbar button{flex:none;display:grid;justify-items:center;font-size:11px;min-width:62px}
+.toolbar svg{width:28px;height:28px}
+.toolbar .selected{outline:2px solid white;background:#777;color:white}
+#controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+#scale{width:90px}
+footer p{margin:4px 0}
+video,canvas{visibility:hidden}
+main.live video,main.live canvas{visibility:visible}
+header{display:flex;align-items:center;gap:10px;padding-top:max(8px,env(safe-area-inset-top));padding-left:max(8px,env(safe-area-inset-left))}
+#start{width:46px;height:46px;flex:none;display:grid;place-items:center;background:#292929;color:#ddd;border:1px solid #666;padding:0;transition:background .25s,box-shadow .25s}
+#start svg{width:30px;height:30px;transition:transform .3s;transform-origin:25% 80%}
+#start:active svg{transform:rotate(-30deg) scale(.9)}
+#start.playing{background:#ddd;color:#222;box-shadow:0 0 15px #fff5}
+#start.playing svg{animation:baton 1.2s ease-in-out infinite alternate}
+#start:disabled svg{animation:baton .45s ease-in-out infinite alternate}
+@keyframes baton{from{transform:rotate(-14deg)}to{transform:rotate(14deg)}}
+#status{margin:0;font-size:12px}
+#meter{font-size:11px;color:#aaa}
+@media(prefers-reduced-motion:reduce){#start svg{animation:none!important}}
+video,canvas{visibility:visible;opacity:0;transition:opacity .65s ease}
+main.live video,main.live canvas{opacity:1}
+canvas{opacity:0}
+main.live canvas{opacity:.38}
+.pin{transition:box-shadow .25s,border-color .25s,background .25s,opacity .25s;opacity:.55}
+.pin.active{opacity:1;box-shadow:0 0 calc(8px + 24px * var(--energy,0)) rgba(255,255,255,.65);background:#5559}
+.pin.active svg{animation:none;transform:scale(calc(1 + .12 * var(--energy,0)))}
+.pin.selected,.pin.cue{opacity:1;outline:2px solid white;outline-offset:5px;background:#777b}
+.pin.pending{border-style:dashed}
+.pin.selected{box-shadow:0 0 20px #fff8}
+.pin label{pointer-events:none}
+button{transition:background .2s,box-shadow .2s,transform .2s}
+button:active{transform:scale(.94);box-shadow:0 0 12px white}
+button.selected{background:#777;color:white;outline:2px solid white}
+#aim{position:absolute;inset:0;pointer-events:none;z-index:1;opacity:0;transition:opacity .2s}
+#aim.show{opacity:1}
+#aim line{stroke:#fff;stroke-width:1.5;stroke-dasharray:5 7;opacity:.65}
+.toolbar{transition:opacity .25s}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<video playsinline muted></video>
+<canvas></canvas>
+<div id="stage"></div>
+<svg id="aim" width="100%" height="100%"><line/></svg>
+<header>
+<button id="start" aria-label="Start orchestra" title="Start orchestra">
+<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round">
+<path d="M7 25L26 5" stroke-width="2"/>
+<path d="M5 27l5-5" stroke-width="5"/>
+<path d="M19 5l3-2M27 12l3-2" stroke-width="1" opacity=".5"/>
+</svg>
+</button>
+<div>
+<b>MAESTRO / 0.4</b>
+<span id="status">Ready</span>
+<div id="meter"></div>
+</div>
+</header>
+<footer>
+<div id="controls">
+<button id="edit">Arrange</button>
+<button id="visibility">Hide icons</button>
+<label>Scale <input id="scale" type="range" min="0.55" max="2.2" step=".05" value="1"></label>
+</div>
+<div class="toolbar" id="toolbar"></div>
+<p><small id="hint">Right hand: beat · Left hand: expression · Point, then open palm or fist to cue.</small></p>
+</footer>
+</main>
+
+<script type="module">
+import {
+  PoseLandmarker,
+  HandLandmarker,
+  FilesetResolver
+} from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/vision_bundle.mjs';
+
+const video=document.querySelector('video'),
+canvas=document.querySelector('canvas'),
+g=canvas.getContext('2d'),
+status=document.querySelector('#status'),
+meter=document.querySelector('#meter');
+
+let pose,stream,ac,master,filter,
+run=false,raf,timer,bpm=90,
+volume=.25,spread=.5,sharp=.3,
+lastY=null,lastV=0,lastT=0,lastBeat=0,
+step=0,next=0,seen=0;
+
+const chords=[
+  [48,55,60,63],
+  [44,51,56,60],
+  [51,58,63,67],
+  [46,53,58,62]
+];
+
+const mel=[0,2,3,2,1,2,3,1,0,1,2,3,2,1,0,2];
+
+const defs={
+  Strings:['M9 3l6 0 0 5 4 5-4 8H9l-4-8 4-5z M12 3v18','triangle'],
+  Brass:['M3 10h10l7-5v14l-7-5H3z M6 10V7m4 3V7','sawtooth'],
+  Woodwind:['M5 20L19 4 M8 17l-2-2m5-1-2-2m5-1-2-2','sine'],
+  Piano:['M3 5h18v14H3z M7 5v14m5-14v14m5-14v14 M9 5v8m6-8v8','triangle'],
+  Organ:['M3 20V9h4v11m2 0V4h4v16m2 0V7h4v13','sine'],
+  Guitar:['M14 3l3 3-6 7 2 3-4 5-5-2-2-5 5-4 3 1z','sawtooth'],
+  Percussion:['M3 8q9-6 18 0v10q-9 6-18 0z M3 8q9 6 18 0 M7 11v8m10-8v8','sine']
+};
+
+const icon=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${defs[k][0]}"/></svg>`;
+
+const pending=new Map(),energy=new Map();
+
+let pins=[
+  {id:1,k:'Strings',x:.25,y:.43,on:true},
+  {id:2,k:'Piano',x:.5,y:.35,on:true},
+  {id:3,k:'Strings',x:.75,y:.43,on:true}
+],
+scale=1,editing=false,visible=true,
+placing=null,selected=null,handModel,
+cued=null,cueAt=0,gestureAt=0,gesture='';
+
+try{
+  let a=JSON.parse(localStorage.maestroLayout||'null');
+  if(a){pins=a.pins;scale=a.scale}
+}catch{}
+
+const stage=document.querySelector('#stage'),
+toolbar=document.querySelector('#toolbar'),
+hint=document.querySelector('#hint');
+
+function save(){
+  try{
+    localStorage.maestroLayout=JSON.stringify({pins,scale})
+  }catch{}
+}
+
+function roles(){
+  let a=pins.filter(p=>p.k==='Strings').sort((a,b)=>a.x-b.x);
+  a.forEach((p,i)=>{
+    p.role=a.length===1?0:Math.round(i*3/(a.length-1));
+    p.name=['Violin I','Violin II','Viola','Cello'][p.role]
+  })
+}
+
+function render(){
+  roles();
+  stage.classList.toggle('edit',editing);
+  stage.style.visibility=visible?'visible':'hidden';
+  stage.innerHTML='';
+
+  for(let p of pins){
+    let el=document.createElement('div');
+
+    el.className='pin'+
+      (p.on?' active':'')+
+      (cued===p.id?' cue':'')+
+      (selected===p.id?' selected':'')+
+      (pending.has(p.id)?' pending':'');
+
+    el.dataset.id=p.id;
+
+    el.style.cssText=`left:${p.x*100}%;top:${p.y*100}%;width:${48*scale}px;height:${48*scale}px`;
+
+    el.innerHTML=icon(p.k)+`<label>${p.name||p.k}</label>`;
+
+    if(editing&&selected===p.id){
+      let a=document.createElement('div');
+      a.className='actions';
+
+      for(let [txt,fn] of [
+        ['×',()=>{pins=pins.filter(q=>q!==p);selected=null}],
+        ['✓',()=>selected=null]
+      ]){
+        let b=document.createElement('button');
+        b.textContent=txt;
+        b.onpointerdown=e=>e.stopPropagation();
+        b.onclick=e=>{
+          e.stopPropagation();
+          fn();
+          save();
+          render()
+        };
+        a.append(b)
+      }
+      el.append(a)
+    }
+
+    let origin,drag=false;
+
+    el.onpointerdown=e=>{
+      if(!editing)return;
+      e.stopPropagation();
+      origin=[e.clientX,e.clientY];
+      drag=false;
+      selected=p.id;
+      el.classList.add('selected');
+      el.setPointerCapture(e.pointerId)
+    };
+
+    el.onpointermove=e=>{
+      if(!origin)return;
+      if(Math.hypot(e.clientX-origin[0],e.clientY-origin[1])>8)drag=true;
+
+      if(drag){
+        let r=stage.getBoundingClientRect();
+
+        p.x=Math.max(.03,Math.min(.97,(e.clientX-r.left)/r.width));
+        p.y=Math.max(.08,Math.min(.75,(e.clientY-r.top)/r.height));
+
+        el.style.left=p.x*100+'%';
+        el.style.top=p.y*100+'%'
+      }
+    };
+
+    el.onpointerup=e=>{
+      if(!origin)return;
+      origin=null;
+      selected=p.id;
+      save();
+      render()
+    };
+
+    stage.append(el)
+  }
+}
+
+function setEdit(v){
+  editing=v;
+  placing=null;
+  selected=null;
+
+  document.querySelector('#edit').textContent=v?'Done':'Arrange';
+  toolbar.style.display=v?'flex':'none';
+  document.querySelector('#edit').classList.toggle('selected',v);
+
+  if(v){
+    cued=null;
+    document.querySelector('#aim').classList.remove('show')
+  }
+
+  render()
+}
+
+for(let k of Object.keys(defs)){
+  let b=document.createElement('button');
+  b.innerHTML=icon(k)+k;
+
+  b.onclick=()=>{
+    placing=k;
+    selected=null;
+
+    for(let x of toolbar.children)
+      x.classList.toggle('selected',x===b);
+
+    hint.textContent='Tap the camera view to place '+k
+  };
+
+  toolbar.append(b)
+}
+
+stage.onpointerdown=e=>{
+  if(!editing||!placing)return;
+
+  let r=stage.getBoundingClientRect();
+
+  pins.push({
+    id:Date.now(),
+    k:placing,
+    x:(e.clientX-r.left)/r.width,
+    y:(e.clientY-r.top)/r.height,
+    on:false
+  });
+
+  placing=null;
+
+  for(let b of toolbar.children)
+    b.classList.remove('selected');
+
+  save();
+  render();
+
+  hint.textContent='Tap to confirm or remove; drag to move.'
+};
+
+document.querySelector('#edit').onclick=()=>{
+  visible=true;
+  setEdit(!editing)
+};
+
+document.querySelector('#visibility').onclick=e=>{
+  visible=!visible;
+  e.target.textContent=visible?'Hide icons':'Show icons';
+  render()
+};
+
+document.querySelector('#scale').value=scale;
+
+document.querySelector('#scale').oninput=e=>{
+  scale=+e.target.value;
+  save();
+  render()
+};
+
+setEdit(false);
+
+let aimSmooth=null,
+candidate=null,candidateAt=0,
+latched=false,lastHand=0,lastHandFrame=0;
+
+const aim=document.querySelector('#aim'),
+line=aim.querySelector('line');
+
+function handCue(now,body){
+  if(!handModel||editing)return;
+  if(now-lastHandFrame<65)return;
+
+  lastHandFrame=now;
+
+  let h=handModel.detectForVideo(video,now),
+  r=stage.getBoundingClientRect(),
+  vw=video.videoWidth,
+  vh=video.videoHeight,
+  f=Math.min(r.width/vw,r.height/vh),
+
+  xy=a=>[
+    (r.width-vw*f)/2+(1-a.x)*vw*f,
+    (r.height-vh*f)/2+a.y*vh*f
+  ];
+
+  let idx=-1,bestW=Infinity;
+
+  for(let i=0;i<h.landmarks.length;i++){
+    let w=h.landmarks[i][0],
+    d=Math.hypot(w.x-body[15].x,w.y-body[15].y);
+
+    if(d<bestW){
+      bestW=d;
+      idx=i
+    }
+  }
+
+  if(idx<0||bestW>.22){
+    if(now-lastHand>400){
+      aim.classList.remove('show');
+      candidate=null;
+      aimSmooth=null;
+      gesture='';
+      latched=false
+    }
+
+    if(cued&&now-cueAt>3500){
+      cued=null;
+      render()
+    }
+    return
+  }
+
+  lastHand=now;
+
+  let a=h.landmarks[idx],
+  dist=(u,v)=>Math.hypot(a[u].x-a[v].x,a[u].y-a[v].y),
+  ext=[8,12,16,20].map(j=>dist(j,0)>dist(j-2,0)*1.10),
+
+  point=ext[0]&&!ext.slice(1).some(Boolean),
+  open=ext.every(Boolean),
+  fist=!ext.some(Boolean),
+
+  kind=point?'point':open?'open':fist?'fist':'neutral';
+
+  if(kind!==gesture){
+    gesture=kind;
+    gestureAt=now;
+    latched=false
+  }
+
+  if(point){
+    let o=xy(a[5]),
+    tip=xy(a[8]),
+    dx=tip[0]-o[0],
+    dy=tip[1]-o[1],
+    len=Math.hypot(dx,dy);
+
+    if(len<5)return;
+
+    dx/=len;
+    dy/=len;
+
+    if(!aimSmooth){
+      aimSmooth=[dx,dy]
+    }else{
+      aimSmooth[0]=.7*aimSmooth[0]+.3*dx;
+      aimSmooth[1]=.7*aimSmooth[1]+.3*dy
+    }
+
+    let norm=Math.hypot(...aimSmooth)||1;
+
+    dx=aimSmooth[0]/norm;
+    dy=aimSmooth[1]/norm;
+
+    let reach=Math.hypot(r.width,r.height);
+
+    line.setAttribute('x1',tip[0]);
+    line.setAttribute('y1',tip[1]);
+    line.setAttribute('x2',tip[0]+dx*reach);
+    line.setAttribute('y2',tip[1]+dy*reach);
+
+    aim.classList.toggle('show',visible);
+
+    let hits=pins.map(p=>{
+      let x=p.x*r.width-tip[0],
+      y=p.y*r.height-tip[1],
+      along=x*dx+y*dy,
+      perp=Math.abs(x*dy-y*dx);
+
+      return {
+        p,along,perp,
+        score:perp/(Math.max(0,along)+60)+along*.00015
+      }
+    })
+    .filter(q=>q.along>0&&q.perp<24*scale+q.along*.09*scale)
+    .sort((a,b)=>a.score-b.score);
+
+    let id=hits[0]?.p.id??null;
+
+    if(id!==candidate){
+      candidate=id;
+      candidateAt=now
+    }
+
+    if(id!==null&&now-candidateAt>220){
+      if(cued!==id){
+        cued=id;
+        render()
+      }
+
+      cueAt=now;
+      hint.textContent='Target locked · open palm to enter / fist to exit'
+    }
+
+  }else{
+    aim.classList.remove('show');
+    aimSmooth=null;
+    candidate=null;
+
+    if(cued!==null&&now-cueAt<3500&&!latched&&now-gestureAt>230&&(open||fist)){
+      let p=pins.find(p=>p.id===cued);
+
+      if(p){
+        pending.set(p.id,open);
+        hint.textContent=p.name+' '+(open?'entrance':'exit')+' queued'
+      }
+
+      latched=true;
+      cued=null;
+      render()
+    }
+  }
+
+  if(cued!==null&&now-cueAt>3500){
+    cued=null;
+    render()
+  }
+}
+
+function animatePins(now){
+  for(let el of stage.children){
+    let e=energy.get(+el.dataset.id);
+
+    el.style.setProperty(
+      '--energy',
+      e?Math.max(0,Math.min(1,1-(ac.currentTime-e.t)/e.d)):0
+    )
+  }
+}
+
+function voice(n,t,d,a,type='sine',det=0,pan=0){
+  let o=ac.createOscillator(),
+  e=ac.createGain();
+
+  o.type=type;
+  o.frequency.value=440*2**((n-69)/12);
+  o.detune.value=det;
+
+  e.gain.setValueAtTime(.0001,t);
+
+  e.gain.exponentialRampToValueAtTime(
+    Math.max(.0002,a),
+    t+Math.min(.12,d*.25)
+  );
+
+  e.gain.exponentialRampToValueAtTime(.0001,t+d);
+
+  o.connect(e);
+
+  if(ac.createStereoPanner){
+    let p=ac.createStereoPanner();
+    p.pan.value=pan;
+    e.connect(p).connect(filter)
+  }else{
+    e.connect(filter)
+  }
+
+  o.start(t);
+  o.stop(t+d+.02)
+}
+
+function music(){
+  if(!run)return;
+
+  let beat=60/bpm;
+
+  while(next<ac.currentTime+.12){
+
+    if(pending.size){
+      for(let [id,on] of pending){
+        let p=pins.find(p=>p.id===id);
+        if(p)p.on=on
+      }
+
+      pending.clear();
+      save();
+      render()
+    }
+
+    let c=chords[Math.floor(step/16)%4],
+    d=beat*(1.05-sharp*.65);
+
+    for(let p of pins.filter(p=>p.on)){
+
+      let pan=(p.x-.5)*1.6,
+      kind=p.k,
+      amp=.12/Math.sqrt(Math.max(1,pins.filter(q=>q.on).length)),
+
+      v=(n,dur,gain=1,type=defs[kind][1])=>{
+        energy.set(p.id,{t:next,d:dur});
+        voice(n,next,dur,amp*gain,type,0,pan)
+      };
+
+      if(kind==='Strings'){
+        let role=p.role||0;
+
+        if(role===0)
+          v(c[mel[step%16]]+12,d,.85);
+
+        else if(role===1)
+          v(c[(step+1)%4]+12,d,.6);
+
+        else if(role===2&&step%2===0)
+          v(c[2],beat*1.8,.7);
+
+        else if(role===3&&step%2===0)
+          v(c[0]-12,beat*1.8,.9)
+
+      }else if(kind==='Piano'){
+
+        v(c[step%4]+12,d*.7,.8);
+
+        if(step%4===0)
+          v(c[0]-12,beat*.8,.7)
+
+      }else if(kind==='Organ'&&step%4===0){
+
+        for(let n of c)v(n,beat*3.8,.3)
+
+      }else if(kind==='Brass'&&step%2===0){
+
+        v(c[step%4]+12,d,.65)
+
+      }else if(kind==='Woodwind'){
+
+        v(c[mel[(step+3)%16]]+24,d,.5)
+
+      }else if(kind==='Guitar'){
+
+        v(c[mel[step%16]]+12,d*.8,.55)
+
+      }else if(kind==='Percussion'&&step%2===0){
+
+        v(36,.12,1)
+
+      }
+    }
+
+    step++;
+    next+=beat;
+  }
+
+  master.gain.setTargetAtTime(
+    performance.now()-seen<1200?volume*.65:0,
+    ac.currentTime,.12
+  );
+
+  filter.frequency.setTargetAtTime(
+    700+spread*2400,
+    ac.currentTime,.15
+  )
+}
+
+function frame(now){
+  if(!run)return;
+
+  try{
+    if(video.readyState>=2){
+
+      let r=pose.detectForVideo(video,now),
+      p=r.landmarks[0];
+
+      canvas.width=video.videoWidth;
+      canvas.height=video.videoHeight;
+
+      g.clearRect(0,0,canvas.width,canvas.height);
+
+      if(p&&[11,12,15,16,23,24].every(i=>(p[i].visibility??1)>.45)){
+
+        seen=now;
+
+        let w=Math.max(.08,Math.abs(p[11].x-p[12].x)),
+        y=p[16].y,
+        dt=(now-lastT)/1000;
+
+        let v=lastY===null||dt>.3
+          ?0
+          :(y-lastY)/Math.max(.016,dt)/w;
+
+        if(lastV>1.1&&v<.35&&now-lastBeat>280){
+
+          let interval=now-lastBeat;
+
+          if(lastBeat&&interval<1600)
+            bpm=.65*bpm+.35*Math.max(45,Math.min(180,60000/interval));
+
+          lastBeat=now
+        }
+
+        lastY=y;
+        lastV=v;
+        lastT=now;
+
+        let clamp=x=>Math.max(0,Math.min(1,x));
+
+        volume=.85*volume+.15*clamp((p[23].y-p[15].y)/w);
+
+        spread=.9*spread+.1*clamp((Math.abs(p[15].x-p[16].x)/w-1)/2.5);
+
+        sharp=.9*sharp+.1*clamp(Math.abs(v)/5);
+
+        g.strokeStyle='#ddd';
+        g.lineWidth=3;
+
+        for(let [a,b] of [
+          [11,12],[11,13],[13,15],
+          [12,14],[14,16],[11,23],
+          [12,24],[23,24]
+        ]){
+          g.beginPath();
+
+          g.moveTo(
+            p[a].x*canvas.width,
+            p[a].y*canvas.height
+          );
+
+          g.lineTo(
+            p[b].x*canvas.width,
+            p[b].y*canvas.height
+          );
+
+          g.stroke()
+        }
+
+        handCue(now,p);
+        animatePins(now);
+
+        status.textContent=handModel
+          ?'Pose + hand tracking'
+          :'Pose only';
+
+        meter.textContent=`${Math.round(bpm)} BPM · Expression ${Math.round(volume*100)}% · Ensemble ${Math.round(spread*100)}%`
+
+      }else{
+        status.textContent='Step into view'
+      }
+    }
+
+  }catch(e){
+    status.textContent=e.message
+  }
+
+  raf=requestAnimationFrame(frame)
+}
+
+const startButton=document.querySelector('#start'),
+main=document.querySelector('main');
+
+function batonState(active){
+  main.classList.toggle('live',active);
+  startButton.classList.toggle('playing',active);
+
+  startButton.setAttribute(
+    'aria-label',
+    active?'Stop orchestra':'Start orchestra'
+  );
+
+  startButton.title=active?'Stop orchestra':'Start orchestra';
+}
+
+function clickSound(ctx,down=false){
+  if(!ctx||ctx.state!=='running')return;
+
+  let t=ctx.currentTime,
+  o=ctx.createOscillator(),
+  g=ctx.createGain();
+
+  o.type='sine';
+
+  o.frequency.setValueAtTime(down?660:420,t);
+
+  o.frequency.exponentialRampToValueAtTime(
+    down?330:840,t+.10
+  );
+
+  g.gain.setValueAtTime(.0001,t);
+  g.gain.exponentialRampToValueAtTime(.10,t+.012);
+  g.gain.exponentialRampToValueAtTime(.0001,t+.16);
+
+  o.connect(g).connect(ctx.destination);
+
+  o.start(t);
+  o.stop(t+.17)
+}
+
+async function stop(){
+  run=false;
+
+  batonState(false);
+
+  aim.classList.remove('show');
+
+  pending.clear();
+  energy.clear();
+
+  if(master&&ac?.state==='running')
+    master.gain.setTargetAtTime(0,ac.currentTime,.08);
+
+  await new Promise(r=>setTimeout(r,650));
+
+  g.clearRect(0,0,canvas.width,canvas.height);
+
+  meter.textContent='';
+
+  cancelAnimationFrame(raf);
+  clearInterval(timer);
+
+  stream?.getTracks().forEach(t=>t.stop());
+
+  video.srcObject=null;
+
+  if(ac&&ac.state!=='closed')
+    await ac.close();
+
+  status.textContent='Stopped';
+
+  document.querySelector('#start').disabled=false
+}
+
+startButton.onclick=async()=>{
+
+  if(run){
+    startButton.disabled=true;
+
+    clickSound(ac,true);
+
+    await new Promise(r=>setTimeout(r,180));
+
+    await stop();
+
+    return;
+  }
+
+  startButton.disabled=true;
+
+  try{
+
+    ac=new AudioContext();
+
+    await ac.resume();
+
+    clickSound(ac);
+
+    master=ac.createGain();
+    master.gain.value=0;
+
+    filter=ac.createBiquadFilter();
+    filter.type='lowpass';
+
+    filter.connect(master).connect(ac.destination);
+
+    status.textContent='Loading tracking…';
+
+    stream=await navigator.mediaDevices.getUserMedia({
+      video:{
+        facingMode:'user',
+        width:{ideal:640},
+        height:{ideal:480}
+      },
+      audio:false
+    });
+
+    video.srcObject=stream;
+
+    await video.play();
+
+    main.classList.add('live');
+
+    if(!pose){
+
+      let fs=await FilesetResolver.forVisionTasks(
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/wasm'
+      );
+
+      pose=await PoseLandmarker.createFromOptions(fs,{
+        baseOptions:{
+          modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task'
+        },
+        runningMode:'VIDEO',
+        numPoses:1
+      });
+
+      try{
+
+        handModel=await HandLandmarker.createFromOptions(fs,{
+          baseOptions:{
+            modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task'
+          },
+          runningMode:'VIDEO',
+          numHands:2
+        })
+
+      }catch(e){
+
+        hint.textContent='Hand tracking unavailable; wrist conducting still works.'
+
+      }
+    }
+
+    run=true;
+
+    batonState(true);
+
+    startButton.disabled=false;
+
+    lastY=null;
+    lastBeat=0;
+    step=0;
+
+    pending.clear();
+    energy.clear();
+
+    next=ac.currentTime+.1;
+
+    timer=setInterval(music,25);
+
+    raf=requestAnimationFrame(frame)
+
+  }catch(e){
+
+    await stop();
+
+    status.textContent='Error: '+e.message
+
+  }
+};
+</script>
+</body>
+</html>
